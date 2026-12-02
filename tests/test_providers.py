@@ -56,6 +56,16 @@ def test_provider_detection_and_factory():
     assert detect_provider({"LLM_PROVIDER": "Ollama"}) == "ollama"
     with pytest.raises(RuntimeError):
         detect_provider({})
-    llm = make_llm(env={"GEMINI_API_KEY": "g"})
-    assert llm.model == "gemini-3.6-flash" and "generativelanguage" in llm.url
+    llm = make_llm(env={"GEMINI_API_KEY": "g", "LLM_MODEL": "gemini-3.1-flash-lite"})
+    assert llm.model == "gemini-3.1-flash-lite" and "generativelanguage" in llm.url
     assert make_llm("ollama", env={}).url == "http://localhost:11434/v1/chat/completions"
+
+
+def test_pick_gemini_model_prefers_newest_stable_flash_lite():
+    from review_agent.providers import pick_gemini_model
+    ids = ["models/gemini-3.6-flash", "models/gemini-3.1-flash-lite", "models/gemini-3.5-flash-lite",
+           "models/gemini-3.8-flash-lite-preview-tts", "models/gemini-2.5-flash-lite", "models/gemma-4-31b-it"]
+    assert pick_gemini_model(ids) == "gemini-3.5-flash-lite"
+    assert pick_gemini_model(["models/gemini-3.9-flash-lite-preview"]) == "gemini-3.9-flash-lite-preview"
+    with pytest.raises(RuntimeError):
+        pick_gemini_model(["models/gemini-3.6-flash"])

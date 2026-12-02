@@ -9,12 +9,15 @@ With LLM_PROVIDER unset, the first provider whose key is present is used.
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 
 import requests
 
-DEFAULT_MODELS = {"anthropic": "claude-sonnet-5-5", "gemini": "gemini-3.6-flash", "ollama": "llama3.1"}
+DEFAULT_MODELS = {"anthropic": "claude-sonnet-5-5", "gemini": "auto", "ollama": "llama3.1"}
+# On Gemini's free tier the Flash Lite models allow far more requests per day than Flash.
+SKIP_WORDS = ("tts", "image", "audio", "live", "transcribe", "embedding", "preview", "exp")
 BASE_URLS = {"gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
              "ollama": "http://localhost:11434/v1"}
 
@@ -58,6 +61,28 @@ class OpenAICompatibleLLM:
         raise RuntimeError("model request kept failing after retries")
 
 
+def pick_gemini_model(model_ids: list[str], family: str = "flash-lite") -> str:
+    """Newest stable model in a family, e.g. gemini-3.5-flash-lite over gemini-3.1-flash-lite."""
+    ids = [m.removeprefix("models/") for m in model_ids]
+    stable = [m for m in ids if family in m and not any(w in m for w in SKIP_WORDS)]
+    candidates = stable or [m for m in ids if family in m]
+    if not candidates:
+        raise RuntimeError(f"no {family} model available to this key")
+
+    def version(m: str) -> tuple:
+        nums = re.findall(r"\d+(?:\.\d+)?", m)
+        return (float(nums[0]) if nums else 0.0, -len(m))
+
+    return max(candidates, key=version)
+
+
+def list_models(base_url: str, api_key: str, session: requests.Session | None = None) -> list[str]:
+    resp = (session or requests.Session()).get(base_url.rstrip("/") + "/models",
+                                               headers={"Authorization": f"Bearer {api_key}"}, timeout=30)
+    resp.raise_for_status()
+    return [m["id"] for m in resp.json().get("data", [])]
+
+
 def detect_provider(env=os.environ) -> str:
     if env.get("LLM_PROVIDER"):
         return env["LLM_PROVIDER"].lower()
@@ -75,7 +100,9 @@ def make_llm(provider: str | None = None, model: str | None = None, env=os.envir
         from .llm import AnthropicLLM
         return AnthropicLLM(env["ANTHROPIC_API_KEY"], model=model)
     if provider == "gemini":
-        rpm = float(env.get("LLM_RPM", "8"))  # stays under the free tier's per minute cap
+        if model == "auto":
+            model = pick_gemini_model(list_models(BASE_URLS["gemini"], env["GEMINI_API_KEY"]))
+        rpm = float(env.get("LLM_RPM", "7"))  # stays under the free tier's per minute cap
         return OpenAICompatibleLLM(BASE_URLS["gemini"], env["GEMINI_API_KEY"], model, requests_per_minute=rpm)
     if provider == "ollama":
         return OpenAICompatibleLLM(env.get("OLLAMA_URL", BASE_URLS["ollama"]), "ollama", model)
