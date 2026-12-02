@@ -1,0 +1,12 @@
+[project]
+name = "code-review-agent"
+version = "0.1.0"
+description = "AI agent that reviews GitHub pull requests with three Claude reviewer subagents and a verification pass"
+requires-python = ">=3.10"
+dependencies = ["anthropic>=0.40", "requests>=2.31"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
