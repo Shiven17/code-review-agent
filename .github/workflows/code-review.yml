@@ -3,19 +3,24 @@ name: AI code review
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number to review"
+        required: true
 
 permissions:
   contents: read
   pull-requests: write
 
 concurrency:
-  group: code-review-${{ github.event.pull_request.number }}
+  group: code-review-${{ github.event.pull_request.number || inputs.pr_number }}
   cancel-in-progress: true
 
 jobs:
   review:
     # Secrets are not available to pull requests from forks, so skip those.
-    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -34,12 +39,12 @@ jobs:
         run: >
           python -m review_agent
           --repo "${{ github.repository }}"
-          --pr "${{ github.event.pull_request.number }}"
+          --pr "${{ github.event.pull_request.number || inputs.pr_number }}"
           --log-file review-log.jsonl
       - name: Upload run log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: review-log-pr-${{ github.event.pull_request.number }}
+          name: review-log-pr-${{ github.event.pull_request.number || inputs.pr_number }}
           path: review-log.jsonl
           if-no-files-found: ignore
