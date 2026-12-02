@@ -14,7 +14,7 @@ import sys
 import time
 
 from .github_client import GitHubClient
-from .llm import DEFAULT_MODEL, AnthropicLLM
+from .providers import make_llm
 from .pipeline import review_diff
 
 
@@ -24,7 +24,8 @@ def build_parser() -> argparse.ArgumentParser:
     src.add_argument("--pr", type=int, help="pull request number (needs --repo and GITHUB_TOKEN)")
     src.add_argument("--diff-file", help="review a local unified diff instead of a pull request")
     p.add_argument("--repo", help="owner/name, defaults to $GITHUB_REPOSITORY")
-    p.add_argument("--model", default=os.environ.get("REVIEW_MODEL", DEFAULT_MODEL))
+    p.add_argument("--provider", default=os.environ.get("LLM_PROVIDER"), help="anthropic, gemini or ollama")
+    p.add_argument("--model", default=os.environ.get("REVIEW_MODEL"), help="defaults to the provider's default")
     p.add_argument("--min-confidence", type=float, default=0.6)
     p.add_argument("--max-comments", type=int, default=15)
     p.add_argument("--no-verify", action="store_true", help="skip the second opinion verification call")
@@ -45,11 +46,12 @@ def main(argv: list[str] | None = None, llm=None, github=None) -> int:
     record = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "pr": args.pr, "model": args.model}
 
     if llm is None:
-        key = os.environ.get("ANTHROPIC_API_KEY")
-        if not key:
-            print("ANTHROPIC_API_KEY is not set", file=sys.stderr)
+        try:
+            llm = make_llm(args.provider, args.model)
+        except (RuntimeError, KeyError, ValueError) as exc:
+            print(f"Model setup failed: {exc}", file=sys.stderr)
             return 2
-        llm = AnthropicLLM(key, model=args.model)
+        record["model"] = llm.model
 
     head_sha = None
     if args.diff_file:

@@ -7,7 +7,7 @@ on:
     inputs:
       runs:
         description: "Repeat runs to average"
-        default: "3"
+        default: "1"
   push:
     branches: [main]
     paths: ["run/benchmark.trigger"]
@@ -29,9 +29,10 @@ jobs:
       - name: Run benchmark
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           mkdir -p eval/results
-          python -m eval.run_eval --runs "${{ github.event.inputs.runs || '3' }}" | tee eval/results/latest.txt
+          python -m eval.run_eval --runs "${{ github.event.inputs.runs || '1' }}" | tee eval/results/latest.txt
       - name: Commit results
         run: |
           git config user.name "github-actions[bot]"

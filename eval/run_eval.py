@@ -1,7 +1,7 @@
 """Measure how many planted bugs the agent catches and how many false comments it makes.
 
-    ANTHROPIC_API_KEY=... python -m eval.run_eval              # each file reviewed as its own PR
-    ANTHROPIC_API_KEY=... python -m eval.run_eval --runs 3     # average over repeated runs
+    GEMINI_API_KEY=... python -m eval.run_eval              # free tier; each file reviewed as its own PR
+    ANTHROPIC_API_KEY=... python -m eval.run_eval --runs 3  # average over repeated runs
 
 Every case is reviewed twice: once with the reviewers' raw output (no verification) and once with the
 full verification pass. The difference between the two is what the verifier buys you.
@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from eval.seeded_cases import CASES, all_bugs, bug_line, new_file_diff
-from review_agent.llm import DEFAULT_MODEL, AnthropicLLM
+from review_agent.providers import make_llm
 from review_agent.pipeline import review_diff
 
 TOLERANCE = 1  # a finding within one line of the planted bug counts as catching it
@@ -59,19 +59,20 @@ def run_once(llm) -> dict:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--runs", type=int, default=1)
-    p.add_argument("--model", default=os.environ.get("REVIEW_MODEL", DEFAULT_MODEL))
+    p.add_argument("--provider", default=os.environ.get("LLM_PROVIDER"))
+    p.add_argument("--model", default=os.environ.get("REVIEW_MODEL"))
     args = p.parse_args(argv)
-    key = os.environ.get("ANTHROPIC_API_KEY")
-    if not key:
-        print("ANTHROPIC_API_KEY is not set", file=sys.stderr)
+    try:
+        llm = make_llm(args.provider, args.model)
+    except (RuntimeError, KeyError, ValueError) as exc:
+        print(f"Model setup failed: {exc}", file=sys.stderr)
         return 2
-    llm = AnthropicLLM(key, model=args.model)
     runs = [run_once(llm) for _ in range(args.runs)]
 
     def avg(mode, field):
         return round(statistics.mean(r[mode][field] for r in runs), 2)
 
-    print(f"Model {args.model}, {args.runs} run(s), {len(all_bugs())} planted bugs in {len(CASES)} files\n")
+    print(f"Model {llm.model}, {args.runs} run(s), {len(all_bugs())} planted bugs in {len(CASES)} files\n")
     print(f"{'':24}{'caught':>8}{'comments':>10}{'false +':>9}{'FP rate':>9}")
     for mode in ("without_verification", "with_verification"):
         print(f"{mode:24}{avg(mode, 'caught'):>8}{avg(mode, 'comments'):>10}"
@@ -80,7 +81,7 @@ def main(argv=None) -> int:
     out_dir = Path("eval/results")
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
-    out.write_text(json.dumps({"model": args.model, "runs": runs}, indent=2))
+    out.write_text(json.dumps({"model": llm.model, "runs": runs}, indent=2))
     print(f"\nSaved {out}")
     return 0
 

@@ -68,6 +68,7 @@ def test_pr_mode_posts_review_on_head_commit():
 
 
 def test_missing_api_key_exits_with_error(monkeypatch, capsys):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    for var in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "LLM_PROVIDER"):
+        monkeypatch.delenv(var, raising=False)
     assert main(["--pr", "1", "--repo", "o/r"]) == 2
     assert "ANTHROPIC_API_KEY" in capsys.readouterr().err
